@@ -1,0 +1,54 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  php:
+    name: PHP ${{ matrix.php }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        php: ['8.2', '8.3', '8.4']
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: shivammathur/setup-php@c91f2a269170e088f7ac26baf75b2ed61772ce8a # 2.41.0
+        with:
+          php-version: ${{ matrix.php }}
+          coverage: none
+          tools: composer:v2
+      - name: Syntax
+        run: git ls-files -z '*.php' | xargs -0 -n1 php -l
+      # The Magento packages come from the public Mage-OS mirror: repo.magento.com needs an account.
+      - name: Install the test dependencies
+        run: |
+          mkdir "$RUNNER_TEMP/deps" && cd "$RUNNER_TEMP/deps"
+          echo '{"repositories":[{"type":"composer","url":"https://mirror.mage-os.org/"}],"config":{"allow-plugins":false}}' > composer.json
+          composer require --no-interaction --no-progress --no-scripts --ignore-platform-reqs \
+            "magento/framework:~103.0.6" "magento/framework-message-queue:~100.4.6" "magento/module-store:~101.1.6" "phpunit/phpunit:^10.5"
+          ln -s "$RUNNER_TEMP/deps/vendor" "$GITHUB_WORKSPACE/vendor"
+      - name: Unit tests
+        run: vendor/bin/phpunit --fail-on-skipped --fail-on-warning
+
+  javascript:
+    name: JavaScript
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+      - name: Syntax
+        run: git ls-files -z '*.js' | xargs -0 -n1 node --check
+      - name: Tests
+        if: hashFiles('Test/js/**') != ''
+        run: node --test Test/js/*.test.js
